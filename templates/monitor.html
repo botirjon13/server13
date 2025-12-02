@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Live Voting Monitoring</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(to right, #eef2f3, #ffffff);
+            padding: 20px;
+            text-align: center;
+        }
+        h2 {
+            color: #212529;
+            margin-bottom: 10px;
+        }
+        h3 {
+            color: #495057;
+            margin-top: 0;
+            margin-bottom: 30px;
+        }
+        .votes-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+        }
+        .vote-card {
+            background: #ffffff;
+            border-radius: 15px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+            padding: 25px 30px;
+            min-width: 160px;
+            max-width: 220px;
+            text-align: center;
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+        .vote-card:hover {
+            transform: translateY(-5px);
+        }
+        /* Top 3 kattalashadigan effekt */
+        .vote-card.top1:hover,
+        .vote-card.top2:hover,
+        .vote-card.top3:hover {
+            transform: scale(1.15);
+            box-shadow: 0 12px 25px rgba(0,0,0,0.2);
+        }
+        .candidate-name {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        .candidate-name .emoji {
+            font-size: 36px;
+        }
+        .vote-count {
+            font-size: 30px;
+            font-weight: bold;
+            color: #4e73df;
+        }
+        .progress-bar-container {
+            background: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            height: 14px;
+            margin-top: 10px;
+        }
+        .progress-bar {
+            height: 100%;
+            background-color: #4e73df;
+            transition: width 0.5s;
+        }
+        .footer {
+            margin-top: 40px;
+            color: #6c757d;
+        }
+        #lastUpdated {
+            margin-top: 10px;
+            color: #888;
+        }
+        @media (max-width: 600px) {
+            .votes-container {
+                flex-direction: column;
+                align-items: center;
+            }
+            .vote-card {
+                min-width: 90%;
+                max-width: 90%;
+                padding: 20px;
+            }
+            .candidate-name {
+                font-size: 22px;
+            }
+            .candidate-name .emoji {
+                font-size: 42px;
+            }
+            .vote-count {
+                font-size: 32px;
+            }
+            .progress-bar-container {
+                height: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<h2>📊 Live Voting Results</h2>
+<h3>Soliq inspektori: {{ survey_id }}</h3>
+
+<div class="votes-container" id="votesContainer">
+    <!-- Nomzodlar ovozlari shu yerga keladi -->
+</div>
+
+<div id="lastUpdated"></div>
+<div class="footer">Real-time updates via WebSocket</div>
+
+<script>
+    let survey_id = "{{ survey_id }}";
+    let protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+    let ws = new WebSocket(`${protocol}://${location.host}/ws/${survey_id}`);
+
+    const votesContainer = document.getElementById('votesContainer');
+    const lastUpdated = document.getElementById('lastUpdated');
+
+    function randomColor() {
+        let r = Math.floor(Math.random()*150+50);
+        let g = Math.floor(Math.random()*150+50);
+        let b = Math.floor(Math.random()*150+50);
+        return `rgba(${r},${g},${b},0.2)`;
+    }
+
+    function getTop3Style(rank) {
+        switch(rank) {
+            case 1: return { background: '#ffd70033', border: '2px solid #ffd700', emoji: '🥇' };
+            case 2: return { background: '#c0c0c033', border: '2px solid #c0c0c0', emoji: '🥈' };
+            case 3: return { background: '#cd7f3233', border: '2px solid #cd7f32', emoji: '🥉' };
+            default: return { background: randomColor(), border: 'none', emoji: '' };
+        }
+    }
+
+    function updateVotes(data) {
+        votesContainer.innerHTML = '';
+
+        data.sort((a,b) => b.votes - a.votes);
+
+        const totalVotes = data.reduce((sum, row) => sum + row.votes, 0);
+
+        data.forEach((row, index) => {
+            const card = document.createElement('div');
+            card.className = 'vote-card';
+
+            const rank = index + 1;
+            const style = getTop3Style(rank);
+            card.style.backgroundColor = style.background;
+            card.style.border = style.border;
+
+            if(rank <= 3) {
+                card.classList.add(`top${rank}`);
+            }
+
+            const percent = totalVotes ? Math.round((row.votes / totalVotes) * 100) : 0;
+
+            card.innerHTML = `
+                <div class="candidate-name"><span class="emoji">${style.emoji}</span>${row.name}</div>
+                <div class="vote-count">0</div>
+                <div class="progress-bar-container">
+                    <div class="progress-bar" style="width: ${percent}%"></div>
+                </div>
+            `;
+
+            votesContainer.appendChild(card);
+
+            const voteCountDiv = card.querySelector(".vote-count");
+            let currentVotes = 0;
+            const targetVotes = row.votes;
+            const step = () => {
+                if(currentVotes < targetVotes) {
+                    currentVotes++;
+                    voteCountDiv.innerText = currentVotes;
+                    requestAnimationFrame(step);
+                } else {
+                    voteCountDiv.innerText = targetVotes;
+                }
+            };
+            step();
+        });
+
+        lastUpdated.innerText = "Last updated: " + new Date().toLocaleTimeString();
+    }
+
+    ws.onmessage = (event) => {
+        let msg = JSON.parse(event.data);
+        if (msg.type === "update") {
+            updateVotes(msg.data);
+        }
+    };
+
+    ws.onopen = () => console.log("WebSocket connected ✅");
+    ws.onclose = () => console.log("WebSocket disconnected ❌");
+</script>
+
+</body>
+</html>
